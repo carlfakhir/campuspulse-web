@@ -103,6 +103,16 @@ async function listEvents(env, url) {
   return json({ now, from, to, events: results.filter(e => e.lat != null), unplaced: results.filter(e => e.lat == null).length });
 }
 
+// Saved ids live on the phone. Look them up by id, ignoring the current filters.
+async function savedEvents(env, url) {
+  const ids = (url.searchParams.get('ids') || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 100);
+  if (!ids.length) return json({ now: Date.now(), events: [] });
+  await expirePosts(env);
+  const { results } = await env.DB.prepare(`SELECT id,source,name,org,location,lat,lng,geo_source,starts,ends,free_food,category,rsvp,url,confirms,gone,poster_role,status
+    FROM events WHERE id IN (${ids.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY starts`).bind(...ids).all();
+  return json({ now: Date.now(), events: results });
+}
+
 async function readBody(req) {
   try { return await req.json(); } catch { return {}; }
 }
@@ -253,6 +263,7 @@ export default {
       if (p === '/' || p === '/index.html') return html(APP);
       if (p === '/stats') return html(STATS);
       if (p === '/api/events') return listEvents(env, url);
+      if (p === '/api/events/saved') return savedEvents(env, url);
       if (p === '/api/stats') return json(await stats(env));
       if (p.startsWith('/api/export/')) return csv(env, p.split('/').pop().replace('.csv', ''));
       if (req.method === 'POST' && p === '/api/ingest') {

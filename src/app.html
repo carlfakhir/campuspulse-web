@@ -35,6 +35,7 @@ h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-sele
 .tag.food{background:#fff1e8;color:var(--food)}.tag.post{background:#f3edff;color:var(--post)}.tag.now{background:#e8f6ee;color:var(--ok)}
 .empty{padding:28px 18px;color:var(--muted);text-align:center}
 .fab{position:fixed;right:16px;bottom:max(18px,env(safe-area-inset-bottom));background:var(--post);color:#fff;border:0;border-radius:999px;padding:13px 18px;font-size:15px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:500}
+.fab.saved{right:auto;left:16px;background:#fff;color:var(--brand);border:1px solid var(--line)}
 .sheet-bg{position:fixed;inset:0;background:rgba(10,20,30,.35);z-index:900;display:none}
 .sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px;padding-bottom:max(18px,env(safe-area-inset-bottom));z-index:1000;max-height:86vh;overflow-y:auto;display:none}
 .sheet.open,.sheet-bg.open{display:block}
@@ -80,6 +81,7 @@ input[type=text],select{width:100%;border:1px solid var(--line);border-radius:8p
   <div id="map"></div>
   <div id="list"></div>
 </div>
+<button class="fab saved" id="savedBtn">Saved</button>
 <button class="fab" id="postBtn">+ Post something</button>
 <div class="sheet-bg" id="bg"></div>
 <div class="sheet" id="sheet"></div>
@@ -207,9 +209,9 @@ function openSheet(h) { $('#sheet').innerHTML = h; $('#sheet').classList.add('op
 function closeSheet() { $('#sheet').classList.remove('open'); $('#bg').classList.remove('open'); }
 $('#bg').onclick = closeSheet;
 
-function openEvent(id) {
-  const e = state.events.find(x => x.id === id); if (!e) return;
-  track('view', e.id, { cat: e.free_food ? 'food' : e.category, src: e.source, walk: walkMin(e), when: state.when });
+function openEvent(id, known, from) {
+  const e = state.events.find(x => x.id === id) || known; if (!e) return;
+  track('view', e.id, { cat: e.free_food ? 'food' : e.category, src: e.source, walk: walkMin(e), when: state.when, ...(from ? { from } : {}) });
   map.panTo([e.lat, e.lng]);
   const now = Date.now(), live = e.starts <= now;
   const fresh = e.source === 'post'
@@ -242,6 +244,32 @@ function openEvent(id) {
     $('#no').onclick = () => sendCheck(e.id, 'gone', 'sheet');
   }
 }
+
+// ---- saved events ----
+async function openSaved() {
+  const ids = [...state.saved];
+  let events = [];
+  if (ids.length) {
+    try {
+      const r = await fetch('/api/events/saved?ids=' + encodeURIComponent(ids.join(',')));
+      events = (await r.json()).events || [];
+    } catch { toast('Could not load saved events'); return; }
+  }
+  const now = Date.now();
+  const upcoming = events.filter(e => e.ends > now && e.lat != null && state.saved.has(e.id));
+  track('saved_view', null, { count: upcoming.length });
+  const rows = upcoming.map(e => `<div class="row" data-id="${esc(e.id)}">
+      <div class="dot ${e.source === 'post' ? 'post' : e.free_food ? 'food' : ''}"></div>
+      <div><div class="name">${esc(e.name)}</div>
+      <div class="meta">${new Date(e.starts).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtTime(e.starts)} to ${fmtTime(e.ends)}</div>
+      <div class="meta">${esc(e.location || 'Pinned spot')} · ${walkMin(e)} min walk</div>
+      <div class="meta">${e.starts <= now ? '<span class="tag now">now</span>' : ''}${e.free_food ? '<span class="tag food">free food</span>' : ''}${e.status !== 'live' ? '<span class="tag">no longer listed</span>' : ''}</div></div></div>`).join('');
+  openSheet(`<h2>Saved events</h2>
+    <div class="meta">${upcoming.length ? upcoming.length + ' coming up, soonest first' : 'Nothing saved yet. Tap Save on any event to keep it here.'}</div>
+    <div style="margin:8px -16px 0">${rows}</div>`);
+  $('#sheet').querySelectorAll('.row').forEach(r => r.onclick = () => openEvent(r.dataset.id, upcoming.find(e => e.id === r.dataset.id), 'saved'));
+}
+$('#savedBtn').onclick = () => openSaved();
 
 async function sendCheck(id, answer, via) {
   track('check', id, { answer, via });
