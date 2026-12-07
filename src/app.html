@@ -99,7 +99,7 @@ const params = new URLSearchParams(location.search);
 if (params.get('t')) store.set('cp_tester', params.get('t').toUpperCase().slice(0, 12));
 const tester = store.get('cp_tester', null);
 
-const state = { when: 'now', cat: 'all', radius: 800, me: null, events: [], saved: new Set(store.get('cp_saved', [])), picking: false };
+const state = { when: 'now', cat: 'all', radius: 800, me: null, events: [], saved: new Set(store.get('cp_saved', [])), picking: false, loaded: false, firstView: true, geoDone: !navigator.geolocation };
 
 function track(type, event_id, meta) {
   fetch('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
@@ -147,6 +147,7 @@ async function load() {
     const r = await fetch(`/api/events?from=${from}&to=${to}`);
     const d = await r.json();
     state.events = d.events || [];
+    state.loaded = true;
     render();
   } catch { $('#status').textContent = 'Could not reach the server. Pull to retry.'; }
 }
@@ -162,6 +163,11 @@ function filtered() {
 function render() {
   const now = Date.now();
   const evs = filtered();
+  // Log the first screen after each open. Wait for events and location so the count matches what the person saw.
+  if (state.firstView && state.loaded && state.geoDone) {
+    state.firstView = false;
+    track('results', null, { count: evs.length, when: state.when, radius: state.radius, cat: state.cat, located: !!state.me });
+  }
   layer.clearLayers();
   for (const e of evs) {
     const color = e.source === 'post' ? '#7c3aed' : e.free_food ? '#c2410c' : '#1f4e79';
@@ -324,18 +330,25 @@ function setMe(pt) {
   if (state.when === 'now' || state.when === '2h') map.setView([here().lat, here().lng], 16);
   render();
 }
+// Location is settled when it arrives, fails, or after 10 seconds.
+let geoRound = 0;
 function locate() {
+  const round = ++geoRound;
+  state.geoDone = !navigator.geolocation;
   if (!navigator.geolocation) return;
+  const settle = () => { if (round !== geoRound || state.geoDone) return; state.geoDone = true; if (state.loaded) render(); };
+  setTimeout(settle, 10000);
   navigator.geolocation.getCurrentPosition(p => {
     const pt = { lat: p.coords.latitude, lng: p.coords.longitude };
     setMe(meters(pt, HUB) < 3000 ? pt : null);
-  }, err => { if (err && err.code === 1) setMe(null); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+    settle();
+  }, err => { if (err && err.code === 1) setMe(null); settle(); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
 }
 locate();
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches;
 track('open', null, { standalone: standalone(), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); locate(); maybePrompt(); load(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); state.firstView = true; state.loaded = false; locate(); maybePrompt(); load(); } });
 load().then(maybePrompt);
 setInterval(load, 120000);
 </script>
