@@ -333,8 +333,9 @@ function locate() {
 }
 locate();
 
-track('open', null, { standalone: matchMedia('(display-mode: standalone)').matches, ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true }); locate(); maybePrompt(); load(); } });
+const standalone = () => matchMedia('(display-mode: standalone)').matches;
+track('open', null, { standalone: standalone(), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); locate(); maybePrompt(); load(); } });
 load().then(maybePrompt);
 setInterval(load, 120000);
 </script>
