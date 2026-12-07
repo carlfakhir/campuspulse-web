@@ -49,7 +49,7 @@ fetch('/api/stats').then(r => r.json()).then(s => {
   ${hours.map(([h, v]) => `<tr><td>${h}:00</td><td class="n">${v.avg}</td><td class="n">${Math.round(v.zeroShare * 100)}%</td><td style="width:45%"><div class="bar" style="width:${100 * v.avg / max}%"></div></td></tr>`).join('')}
   </table>
   <h2>Usage</h2><table>
-  ${row('Devices', u.devices)}${row('Devices with a tester code', u.testers)}
+  ${row('Devices', u.devices)}${row('Participant codes', u.testers)}
   ${row('Sessions', u.sessions)}${row('Event views', u.views)}
   ${row('Sessions with a "Walk there" tap', u.sessionsWithDirections + ' (' + pct(u.sessionsWithDirections, u.sessions) + ')')}
   ${row('Saves', u.saves)}
