@@ -15,7 +15,11 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 #app{display:flex;flex-direction:column;height:100%}
 header{padding:10px 14px 6px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
-.top{display:flex;align-items:center;justify-content:space-between}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top-btns{display:flex;gap:6px;flex:none}
+.chip.icon{display:inline-flex;align-items:center;padding:5px 8px;color:var(--muted)}
+.chip.icon.on{color:#fff}
+.chip.icon.on .strike{display:none}
 h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-select:none;touch-action:manipulation;cursor:pointer}
 .sub{font-size:12px;color:var(--muted)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
@@ -59,7 +63,7 @@ input[type=text],select{width:100%;border:1px solid var(--line);border-radius:8p
   <header>
     <div class="top">
       <div><h1>CampusPulse</h1><div class="sub" id="status">Loading events…</div></div>
-      <button class="chip" id="radiusBtn">10 min walk</button>
+      <div class="top-btns"><button class="chip icon" id="pushBtn" style="display:none" aria-label="Turn on reminders"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path class="strike" d="M3 3l18 18"/></svg></button><button class="chip" id="radiusBtn">10 min walk</button></div>
     </div>
     <div class="chips" id="when">
       <button class="chip on" data-w="now">Now</button>
@@ -351,6 +355,60 @@ function openCode() {
   };
 }
 
+// ---- reminders (web push) ----
+const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const b64u = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function currentSub() {
+  if (!pushOk) return null;
+  try { return await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { return null; }
+}
+async function saveSub(sub) {
+  const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ device, subscription: sub.toJSON() }) });
+  return r.ok;
+}
+let pushKey = null, pushOn = false;
+// Only shown in home-screen installs, since iOS only allows push there.
+async function showPushBtn() {
+  if (!pushOk || !standalone()) return;
+  pushOn = Notification.permission === 'granted' && !!(await currentSub());
+  const b = $('#pushBtn');
+  b.classList.toggle('on', pushOn);
+  b.setAttribute('aria-label', pushOn ? 'Turn off reminders' : 'Turn on reminders');
+  b.style.display = '';
+  if (!pushOn && !pushKey) fetch('/api/push/key').then(r => r.json()).then(d => { pushKey = d.key; }).catch(() => {});
+}
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) {
+    await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ device, endpoint: sub.endpoint }) }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  track('push', null, { action: 'off', subscribed: false });
+  toast('Reminders off');
+  showPushBtn();
+}
+async function enablePush() {
+  const permission = await Notification.requestPermission();
+  let subscribed = false;
+  if (permission === 'granted') {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const key = pushKey || (await (await fetch('/api/push/key')).json()).key;
+      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+      subscribed = await saveSub(sub);
+    } catch {}
+  }
+  track('push', null, { action: 'on', permission, subscribed });
+  toast(subscribed ? 'Reminders on' : permission === 'denied' ? 'Notifications are blocked in Settings' : 'Could not turn on reminders');
+  showPushBtn();
+}
+$('#pushBtn').onclick = () => (pushOn ? disablePush() : enablePush());
+// A tapped reminder opens /?n=<id> or messages the window that is already open.
+if (pushOk) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data?.type === 'tap') track('tap', null, { n: ev.data.n || null }); });
+
 // ---- controls ----
 const isDay = w => /^\d{4}-\d{2}-\d{2}$/.test(w);
 function setWhen(w) {
@@ -403,7 +461,9 @@ locate();
 const standalone = () => matchMedia('(display-mode: standalone)').matches;
 track('open', null, { standalone: standalone(), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); state.firstView = true; state.loaded = false; locate(); maybePrompt(); load(); } });
+if (params.get('n')) { track('tap', null, { n: params.get('n') }); history.replaceState(null, '', location.pathname); }
 load().then(maybePrompt);
+showPushBtn();
 setInterval(load, 120000);
 </script>
 </body>

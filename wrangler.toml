@@ -10,7 +10,7 @@ crons = ["*/15 * * * *"]
 
 [[rules]]
 type = "Text"
-globs = ["**/*.html"]
+globs = ["**/*.html", "**/sw.js"]
 fallthrough = false
 
 [[d1_databases]]
@@ -18,3 +18,6 @@ binding = "DB"
 database_name = "campuspulse-db"
 database_id = "ab2abfe9-2792-4539-b255-880f24c5ae63"
 migrations_dir = "migrations"
+
+[vars]
+VAPID_PUBLIC_KEY = "BAJJhhiPSeD_8ASmivMy24TlmRbdsz-YaSwoO6U-KP6BWLZvx13j72OcYAuqWdlV1xMkP2w6bZikTa_wI65sg90"

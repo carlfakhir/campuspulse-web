@@ -1,5 +1,6 @@
 import APP from './app.html';
 import STATS from './stats.html';
+import SW from './sw.js';
 import { BUILDINGS } from './buildings.js';
 
 const ENGAGE = 'https://gatech.campuslabs.com/engage/api/discovery/event/search';
@@ -111,6 +112,26 @@ async function savedEvents(env, url) {
   const { results } = await env.DB.prepare(`SELECT id,source,name,org,location,lat,lng,geo_source,starts,ends,free_food,category,rsvp,url,confirms,gone,poster_role,status
     FROM events WHERE id IN (${ids.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY starts`).bind(...ids).all();
   return json({ now: Date.now(), events: results });
+}
+
+// ---------- push ----------
+
+async function subscribe(env, b) {
+  const s = b.subscription || {};
+  let host = null;
+  try { const u = new URL(s.endpoint); if (u.protocol === 'https:') host = u.host; } catch {}
+  if (!b.device || !host || !s.keys?.p256dh || !s.keys?.auth) return json({ error: 'bad subscription' }, 400);
+  const now = Date.now();
+  await env.DB.prepare(`INSERT INTO push_subscriptions (endpoint,device,p256dh,auth,created) VALUES (?1,?2,?3,?4,?5)
+    ON CONFLICT(endpoint) DO UPDATE SET device=?2,p256dh=?3,auth=?4`)
+    .bind(clip(s.endpoint, 1000), clip(b.device, 64), clip(s.keys.p256dh, 200), clip(s.keys.auth, 100), now).run();
+  return json({ ok: true });
+}
+
+async function unsubscribe(env, b) {
+  if (!b.device || !b.endpoint) return json({ error: 'device and endpoint required' }, 400);
+  await env.DB.prepare(`DELETE FROM push_subscriptions WHERE endpoint=?1 AND device=?2`).bind(clip(b.endpoint, 1000), clip(b.device, 64)).run();
+  return json({ ok: true });
 }
 
 async function readBody(req) {
@@ -262,6 +283,8 @@ export default {
       if (req.method === 'OPTIONS') return new Response(null, { headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' } });
       if (p === '/' || p === '/index.html') return html(APP);
       if (p === '/stats') return html(STATS);
+      if (p === '/sw.js') return new Response(SW, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+      if (p === '/api/push/key') return json({ key: env.VAPID_PUBLIC_KEY || null });
       if (p === '/api/events') return listEvents(env, url);
       if (p === '/api/events/saved') return savedEvents(env, url);
       if (p === '/api/stats') return json(await stats(env));
@@ -274,6 +297,8 @@ export default {
       if (req.method === 'POST' && p === '/api/log') return log(env, await readBody(req));
       if (req.method === 'POST' && p === '/api/post') return post(env, await readBody(req));
       if (req.method === 'POST' && p === '/api/check') return check(env, await readBody(req));
+      if (req.method === 'POST' && p === '/api/push/subscribe') return subscribe(env, await readBody(req));
+      if (req.method === 'POST' && p === '/api/push/unsubscribe') return unsubscribe(env, await readBody(req));
       if (p === '/manifest.json') return json({ name: 'CampusPulse', short_name: 'CampusPulse', start_url: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#1f4e79' });
       return json({ error: 'not found' }, 404);
     } catch (e) {
