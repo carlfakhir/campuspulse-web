@@ -257,7 +257,7 @@ function maybePrompt() {
   const age = Date.now() - p.at;
   if (age < 5 * 60000) return;
   store.set('cp_pending', null);
-  if (age > 3 * 3600000) return;
+  if (age > 24 * 3600000) return;
   track('prompt', p.id, { state: 'shown', minutes: Math.round(age / 60000) });
   openSheet(`<h2>Did you make it?</h2><div class="meta">${esc(p.name)}</div>
     <label>Was it still going when you got there?</label>
