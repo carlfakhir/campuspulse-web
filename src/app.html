@@ -16,7 +16,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1
 #app{display:flex;flex-direction:column;height:100%}
 header{padding:10px 14px 6px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
 .top{display:flex;align-items:center;justify-content:space-between}
-h1{font-size:18px;margin:0;color:var(--brand)}
+h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-select:none;touch-action:manipulation;cursor:pointer}
 .sub{font-size:12px;color:var(--muted)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -97,7 +97,7 @@ const device = store.get('cp_device') || (() => { const d = rid(); store.set('cp
 const session = rid();
 const params = new URLSearchParams(location.search);
 if (params.get('t')) store.set('cp_tester', params.get('t').toUpperCase().slice(0, 12));
-const tester = store.get('cp_tester', null);
+let tester = store.get('cp_tester', null);
 
 const state = { when: 'now', cat: 'all', radius: 800, me: null, events: [], saved: new Set(store.get('cp_saved', [])), picking: false, loaded: false, firstView: true, geoDone: !navigator.geolocation };
 
@@ -296,6 +296,32 @@ function openPost(fromPick) {
   };
 }
 $('#postBtn').onclick = () => { track('filter', null, { open: 'post' }); openPost(); };
+
+// Three quick taps on the title let a study participant enter their code.
+// A home-screen install loses the code from the link.
+// Does nothing once the phone has a code.
+let titleTaps = [];
+$('h1').onclick = () => {
+  if (tester) return;
+  const now = Date.now();
+  titleTaps = titleTaps.filter(t => now - t < 1500).concat(now);
+  if (titleTaps.length >= 3) { titleTaps = []; openCode(); }
+};
+function openCode() {
+  openSheet(`<h2>Participant code</h2>
+    <div class="meta">Enter the participant code for this phone.</div>
+    <label>Code</label><input type="text" id="cCode" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="A01" value="">
+    <div class="btns"><button class="btn" id="cCancel">Cancel</button><button class="btn primary" id="cSave">Save</button></div>`);
+  $('#cCancel').onclick = closeSheet;
+  $('#cSave').onclick = () => {
+    const code = $('#cCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{2,12}$/.test(code)) { toast('Use letters and numbers only'); return; }
+    tester = code;
+    store.set('cp_tester', code);
+    track('code', null);
+    closeSheet(); toast('Code saved');
+  };
+}
 
 // ---- controls ----
 const isDay = w => /^\d{4}-\d{2}-\d{2}$/.test(w);
