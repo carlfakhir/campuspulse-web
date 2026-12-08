@@ -16,7 +16,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1
 #app{display:flex;flex-direction:column;height:100%}
 header{padding:10px 14px 6px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
 .top{display:flex;align-items:center;justify-content:space-between}
-h1{font-size:18px;margin:0;color:var(--brand)}
+h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-select:none;touch-action:manipulation;cursor:pointer}
 .sub{font-size:12px;color:var(--muted)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -97,9 +97,9 @@ const device = store.get('cp_device') || (() => { const d = rid(); store.set('cp
 const session = rid();
 const params = new URLSearchParams(location.search);
 if (params.get('t')) store.set('cp_tester', params.get('t').toUpperCase().slice(0, 12));
-const tester = store.get('cp_tester', null);
+let tester = store.get('cp_tester', null);
 
-const state = { when: 'now', cat: 'all', radius: 800, me: null, events: [], saved: new Set(store.get('cp_saved', [])), picking: false };
+const state = { when: 'now', cat: 'all', radius: 800, me: null, events: [], saved: new Set(store.get('cp_saved', [])), picking: false, loaded: false, firstView: true, geoDone: !navigator.geolocation };
 
 function track(type, event_id, meta) {
   fetch('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
@@ -147,6 +147,7 @@ async function load() {
     const r = await fetch(`/api/events?from=${from}&to=${to}`);
     const d = await r.json();
     state.events = d.events || [];
+    state.loaded = true;
     render();
   } catch { $('#status').textContent = 'Could not reach the server. Pull to retry.'; }
 }
@@ -162,6 +163,11 @@ function filtered() {
 function render() {
   const now = Date.now();
   const evs = filtered();
+  // Log the first screen after each open. Wait for events and location so the count matches what the person saw.
+  if (state.firstView && state.loaded && state.geoDone) {
+    state.firstView = false;
+    track('results', null, { count: evs.length, when: state.when, radius: state.radius, cat: state.cat, located: !!state.me });
+  }
   layer.clearLayers();
   for (const e of evs) {
     const color = e.source === 'post' ? '#7c3aed' : e.free_food ? '#c2410c' : '#1f4e79';
@@ -251,7 +257,7 @@ function maybePrompt() {
   const age = Date.now() - p.at;
   if (age < 5 * 60000) return;
   store.set('cp_pending', null);
-  if (age > 3 * 3600000) return;
+  if (age > 24 * 3600000) return;
   track('prompt', p.id, { state: 'shown', minutes: Math.round(age / 60000) });
   openSheet(`<h2>Did you make it?</h2><div class="meta">${esc(p.name)}</div>
     <label>Was it still going when you got there?</label>
@@ -291,6 +297,32 @@ function openPost(fromPick) {
 }
 $('#postBtn').onclick = () => { track('filter', null, { open: 'post' }); openPost(); };
 
+// Three quick taps on the title let a study participant enter their code.
+// Only in the home-screen app, which loses the code from the link. In a browser tab the link sets the code.
+// Does nothing once the phone has a code.
+let titleTaps = [];
+$('h1').onclick = () => {
+  if (tester || !standalone()) return;
+  const now = Date.now();
+  titleTaps = titleTaps.filter(t => now - t < 1500).concat(now);
+  if (titleTaps.length >= 3) { titleTaps = []; openCode(); }
+};
+function openCode() {
+  openSheet(`<h2>Participant code</h2>
+    <div class="meta">Enter the participant code for this phone.</div>
+    <label>Code</label><input type="text" id="cCode" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="A01" value="">
+    <div class="btns"><button class="btn" id="cCancel">Cancel</button><button class="btn primary" id="cSave">Save</button></div>`);
+  $('#cCancel').onclick = closeSheet;
+  $('#cSave').onclick = () => {
+    const code = $('#cCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{2,12}$/.test(code)) { toast('Use letters and numbers only'); return; }
+    tester = code;
+    store.set('cp_tester', code);
+    track('code', null);
+    closeSheet(); toast('Code saved');
+  };
+}
+
 // ---- controls ----
 const isDay = w => /^\d{4}-\d{2}-\d{2}$/.test(w);
 function setWhen(w) {
@@ -324,17 +356,25 @@ function setMe(pt) {
   if (state.when === 'now' || state.when === '2h') map.setView([here().lat, here().lng], 16);
   render();
 }
+// Location is settled when it arrives, fails, or after 10 seconds.
+let geoRound = 0;
 function locate() {
+  const round = ++geoRound;
+  state.geoDone = !navigator.geolocation;
   if (!navigator.geolocation) return;
+  const settle = () => { if (round !== geoRound || state.geoDone) return; state.geoDone = true; if (state.loaded) render(); };
+  setTimeout(settle, 10000);
   navigator.geolocation.getCurrentPosition(p => {
     const pt = { lat: p.coords.latitude, lng: p.coords.longitude };
     setMe(meters(pt, HUB) < 3000 ? pt : null);
-  }, err => { if (err && err.code === 1) setMe(null); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+    settle();
+  }, err => { if (err && err.code === 1) setMe(null); settle(); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
 }
 locate();
 
-track('open', null, { standalone: matchMedia('(display-mode: standalone)').matches, ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true }); locate(); maybePrompt(); load(); } });
+const standalone = () => matchMedia('(display-mode: standalone)').matches;
+track('open', null, { standalone: standalone(), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); state.firstView = true; state.loaded = false; locate(); maybePrompt(); load(); } });
 load().then(maybePrompt);
 setInterval(load, 120000);
 </script>
