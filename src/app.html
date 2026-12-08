@@ -298,11 +298,11 @@ function openPost(fromPick) {
 $('#postBtn').onclick = () => { track('filter', null, { open: 'post' }); openPost(); };
 
 // Three quick taps on the title let a study participant enter their code.
-// A home-screen install loses the code from the link.
+// Only in the home-screen app, which loses the code from the link. In a browser tab the link sets the code.
 // Does nothing once the phone has a code.
 let titleTaps = [];
 $('h1').onclick = () => {
-  if (tester) return;
+  if (tester || !standalone()) return;
   const now = Date.now();
   titleTaps = titleTaps.filter(t => now - t < 1500).concat(now);
   if (titleTaps.length >= 3) { titleTaps = []; openCode(); }
