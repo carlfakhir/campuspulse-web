@@ -129,6 +129,7 @@ function windowRange() {
   if (state.when === 'now') return [now, now + 30 * 60000];
   if (state.when === '2h') return [now, now + 2 * 3600000];
   if (state.when === 'today') { const e = new Date(); e.setHours(23, 59, 0, 0); return [now, +e]; }
+  if (state.when === 'week') return [now, now + 7 * 86400000];
   const [y, m, d] = state.when.split('-').map(Number);
   return [+new Date(y, m - 1, d, 0, 0), +new Date(y, m - 1, d, 23, 59)];
 }
@@ -169,15 +170,22 @@ function render() {
   }
   if (ring) ring.remove();
   const local = state.when === 'now' || state.when === '2h';
+  $('#radiusBtn').style.visibility = local ? '' : 'hidden';
   if (!local && evs.length) map.fitBounds(evs.map(e => [e.lat, e.lng]), { padding: [24, 24], maxZoom: 17 });
   if (local && state.radius) ring = L.circle([here().lat, here().lng], { radius: state.radius, color: '#1f4e79', weight: 1, fillOpacity: .04 }).addTo(map);
-  const label = { now: 'now', '2h': 'in the next 2 hours', today: 'later today' }[state.when] || 'that day';
-  $('#status').textContent = `${evs.length} ${evs.length === 1 ? 'thing' : 'things'} ${label}${local && state.radius ? ' within a ' + Math.round(state.radius / WALK) + ' min walk' : ''}${state.me ? '' : ' of the Student Center'}`;
+  const label = { now: 'now', '2h': 'in the next 2 hours', today: 'later today', week: 'this week' }[state.when] || 'that day';
+  $('#status').textContent = `${evs.length} ${evs.length === 1 ? 'thing' : 'things'} ${label}${local && state.radius ? ' within a ' + Math.round(state.radius / WALK) + ' min walk' + (state.me ? '' : ' of the Student Center') : ''}`;
   const list = $('#list');
   if (!evs.length) {
-    list.innerHTML = `<div class="empty">Nothing here right now.<br><br>
-      <button class="btn" id="widen">${local ? 'Show the next 2 hours, anywhere on campus' : 'Show everything this week'}</button></div>`;
-    $('#widen').onclick = () => { track('filter', null, { widen: true }); state.radius = 0; if (state.when === 'now') setWhen('2h'); else setWhen('today'); };
+    const toAnywhere = local && (state.radius !== 0 || state.when === 'now');
+    const toWeek = !toAnywhere && !(state.when === 'week' && state.cat === 'all');
+    list.innerHTML = `<div class="empty">Nothing here right now.${toAnywhere || toWeek ? `<br><br>
+      <button class="btn" id="widen">${toAnywhere ? 'Show the next 2 hours, anywhere on campus' : 'Show everything this week'}</button>` : ''}</div>`;
+    if ($('#widen')) $('#widen').onclick = () => {
+      track('filter', null, { widen: true });
+      if (toAnywhere) { state.radius = 0; $('#radiusBtn').textContent = RADII.find(r => r[0] === 0)[1]; setWhen('2h'); }
+      else { setCat('all'); setWhen('week'); }
+    };
     return;
   }
   list.innerHTML = evs.map(e => `<div class="row" data-id="${esc(e.id)}">
@@ -284,16 +292,21 @@ function openPost(fromPick) {
 $('#postBtn').onclick = () => { track('filter', null, { open: 'post' }); openPost(); };
 
 // ---- controls ----
+const isDay = w => /^\d{4}-\d{2}-\d{2}$/.test(w);
 function setWhen(w) {
   state.when = w;
-  document.querySelectorAll('#when .chip').forEach(c => c.classList.toggle('on', c.dataset.w === w || (c.id === 'dayChip' && /^\d/.test(w))));
+  if (!isDay(w)) $('#day').value = ''; // lets the same day be picked again
+  document.querySelectorAll('#when .chip').forEach(c => c.classList.toggle('on', c.dataset.w === w || (c.id === 'dayChip' && isDay(w))));
   load();
 }
 document.querySelectorAll('#when [data-w]').forEach(c => c.onclick = () => { track('filter', null, { when: c.dataset.w }); setWhen(c.dataset.w); });
 $('#day').onchange = ev => { if (ev.target.value) { track('filter', null, { when: 'day' }); setWhen(ev.target.value); } };
-document.querySelectorAll('#cats .chip').forEach(c => c.onclick = () => {
-  state.cat = state.cat === c.dataset.c ? 'all' : c.dataset.c;
+function setCat(cat) {
+  state.cat = cat;
   document.querySelectorAll('#cats .chip').forEach(x => x.classList.toggle('on', x.dataset.c === state.cat && state.cat !== 'all'));
+}
+document.querySelectorAll('#cats .chip').forEach(c => c.onclick = () => {
+  setCat(state.cat === c.dataset.c ? 'all' : c.dataset.c);
   track('filter', null, { cat: state.cat }); render();
 });
 const RADII = [[800, '10 min walk'], [1600, '20 min walk'], [0, 'Anywhere']];
@@ -302,13 +315,26 @@ $('#radiusBtn').onclick = () => {
   state.radius = RADII[i][0]; $('#radiusBtn').textContent = RADII[i][1]; track('filter', null, { radius: state.radius }); render();
 };
 
-if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
-  const pt = { lat: p.coords.latitude, lng: p.coords.longitude };
-  if (meters(pt, HUB) < 3000) { state.me = pt; meMarker = L.marker([pt.lat, pt.lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }) }).addTo(map); map.setView([pt.lat, pt.lng], 16); render(); }
-}, () => {}, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+// Only clear the location if permission is denied. A timeout keeps the last one.
+function setMe(pt) {
+  if ((pt && state.me && pt.lat === state.me.lat && pt.lng === state.me.lng) || (!pt && !state.me)) return;
+  state.me = pt;
+  if (meMarker) { meMarker.remove(); meMarker = null; }
+  if (pt) meMarker = L.marker([pt.lat, pt.lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [14, 14] }) }).addTo(map);
+  if (state.when === 'now' || state.when === '2h') map.setView([here().lat, here().lng], 16);
+  render();
+}
+function locate() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(p => {
+    const pt = { lat: p.coords.latitude, lng: p.coords.longitude };
+    setMe(meters(pt, HUB) < 3000 ? pt : null);
+  }, err => { if (err && err.code === 1) setMe(null); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+}
+locate();
 
 track('open', null, { standalone: matchMedia('(display-mode: standalone)').matches, ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true }); maybePrompt(); load(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true }); locate(); maybePrompt(); load(); } });
 load().then(maybePrompt);
 setInterval(load, 120000);
 </script>
