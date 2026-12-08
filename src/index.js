@@ -1,7 +1,7 @@
 import APP from './app.html';
+import { BUILDINGS } from './buildings.js';
 import STATS from './stats.html';
 import SW from './sw.js';
-import { BUILDINGS } from './buildings.js';
 
 const ENGAGE = 'https://gatech.campuslabs.com/engage/api/discovery/event/search';
 const DAY = 86400000;
@@ -191,6 +191,7 @@ async function stats(env) {
   // usage
   const devices = {}, sessions = {};
   for (const l of logs) {
+    if (l.type === 'notify') continue;
     const d = devices[l.device] ||= { first: l.ts, days: new Set(), tester: l.tester };
     if (l.type === 'open') d.days.add(etDay(l.ts));
     if (l.tester) d.tester = l.tester;
