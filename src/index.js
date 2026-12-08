@@ -179,9 +179,11 @@ async function check(env, b) {
 async function stats(env) {
   const now = Date.now();
   const q = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
-  const logs = await q(`SELECT ts,device,tester,session,type,event_id,meta FROM logs WHERE coalesce(tester,'')<>'TEST' ORDER BY ts`);
-  // the team's own debugging (tester code TEST, or cleanup calls from team-* devices) is left out
-  const TEAM = `(SELECT device FROM logs WHERE tester='TEST')`;
+  // Leave out team testing. That is rows tagged TEST, untagged rows from phones whose only code is TEST, and team-* devices.
+  // Rows with a participant code always count, even on a phone that also used TEST.
+  const TEAM = `(SELECT device FROM logs WHERE tester IS NOT NULL GROUP BY device HAVING min(tester)='TEST' AND max(tester)='TEST')`;
+  const logs = await q(`SELECT ts,device,tester,session,type,event_id,meta FROM logs
+    WHERE coalesce(tester,'')<>'TEST' AND device NOT LIKE 'team-%' AND (tester IS NOT NULL OR device NOT IN ${TEAM}) ORDER BY ts`);
   const posts = await q(`SELECT id,name,poster_role,confirms,gone,status,starts,ends,free_food,category FROM events WHERE source='post' AND poster_device NOT IN ${TEAM}`);
   const checks = await q(`SELECT c.answer,c.via,e.source FROM checks c LEFT JOIN events e ON e.id=c.event_id
     WHERE c.device NOT IN ${TEAM} AND c.device NOT LIKE 'team-%' AND coalesce(e.poster_device,'') NOT IN ${TEAM}`);
@@ -222,6 +224,46 @@ async function stats(env) {
   }
   for (const [h, arr] of Object.entries(hours)) cover[h] = { avg: +(arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1), zeroShare: +(arr.filter(x => x === 0).length / arr.length).toFixed(2) };
 
+  // Reminder experiment. A device belongs to a participant once any of its rows has an A## or B## code.
+  // Its earlier rows with no code count for that participant too.
+  const meta = l => { try { return JSON.parse(l.meta || '{}'); } catch { return {}; } };
+  const codeOf = {};
+  for (const l of logs) if (/^[AB]\d{2}$/.test(l.tester || '')) codeOf[l.device] = l.tester;
+  const subDevices = (await q(`SELECT device FROM push_subscriptions`)).map(r => r.device);
+  const groups = {};
+  for (const g of ['A', 'B']) {
+    const rows = logs.filter(l => codeOf[l.device]?.[0] === g);
+    const people = {};
+    for (const l of rows) {
+      const p = people[codeOf[l.device]] ||= { first: l.ts, days: new Set() };
+      if (l.type === 'open') p.days.add(etDay(l.ts));
+    }
+    const plist = Object.values(people);
+    const sends = rows.filter(l => l.type === 'notify');
+    const taps = rows.filter(l => l.type === 'tap');
+    const sentAt = Object.fromEntries(sends.map(l => [meta(l).n, l.ts]));
+    const tapMins = taps.map(l => sentAt[meta(l).n]).map((t, i) => t ? (taps[i].ts - t) / 60000 : null).filter(x => x != null).sort((a, b) => a - b);
+    const opens = rows.filter(l => l.type === 'open');
+    groups[g] = {
+      participants: plist.length,
+      subscribed: new Set(subDevices.map(d => codeOf[d]).filter(c => c?.[0] === g)).size,
+      returnedLaterDay: plist.filter(p => [...p.days].some(d => d > etDay(p.first))).length,
+      avgActiveDays: plist.length ? +(plist.reduce((a, p) => a + p.days.size, 0) / plist.length).toFixed(1) : 0,
+      opens: opens.length,
+      homeScreenOpens: opens.filter(l => meta(l).standalone === true).length,
+      remindersSent: sends.length,
+      reminderTaps: taps.length,
+      peopleWhoTapped: new Set(taps.map(l => codeOf[l.device])).size,
+      medianMinutesToTap: tapMins.length ? +tapMins[Math.floor((tapMins.length - 1) / 2)].toFixed(1) : null,
+      views: rows.filter(l => l.type === 'view').length,
+      savedViewOpens: rows.filter(l => l.type === 'saved_view').length,
+      viewsFromSaved: rows.filter(l => l.type === 'view' && meta(l).from === 'saved').length,
+      saves: rows.filter(l => l.type === 'save' && meta(l).on === true).length,
+      directions: rows.filter(l => l.type === 'directions').length,
+    };
+  }
+  const firstViews = logs.filter(l => l.type === 'results').map(meta);
+
   const totalUp = upcoming.length;
   const geo = s => upcoming.filter(e => e.geo_source === s).length;
   const lastRun = runs[runs.length - 1] || null;
@@ -248,6 +290,12 @@ async function stats(env) {
       confirmedAtLeastOnce: posts.filter(p => p.confirms > 0).length,
       takenDownAsGone: posts.filter(p => p.status === 'gone').length,
       days: [...new Set(posts.map(p => etDay(p.starts)))].length,
+    },
+    experiment: {
+      groups,
+      firstViews: { total: firstViews.length, empty: firstViews.filter(m => m.count === 0).length,
+        nowDefaultEmpty: firstViews.filter(m => m.when === 'now' && m.radius === 800 && m.count === 0).length,
+        nowDefault: firstViews.filter(m => m.when === 'now' && m.radius === 800).length },
     },
     checks: {
       total: checks.length,

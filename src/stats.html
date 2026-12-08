@@ -24,13 +24,13 @@ a{color:var(--brand)}
 <div id="out"></div>
 <h2>Raw data (CSV)</h2>
 <p><a href="/api/export/logs.csv">Activity log</a> · <a href="/api/export/checks.csv">Still there? checks</a> · <a href="/api/export/posts.csv">Informal posts</a> · <a href="/api/export/events.csv">Ingested Engage events</a> · <a href="/api/export/ingest_runs.csv">Ingest runs</a></p>
-<p class="muted">Devices that used tester code TEST (the team's own debugging) are left out of the usage numbers.</p>
+<p class="muted">The team's own testing is left out of the usage numbers: activity tagged with tester code TEST, and activity with no code from a phone whose only code has been TEST. Activity tagged with a participant code always counts.</p>
 </main>
 <script>
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : 'n/a';
 const row = (k, v) => `<tr><td>${k}</td><td class="n">${v}</td></tr>`;
 fetch('/api/stats').then(r => r.json()).then(s => {
-  const i = s.ingest, u = s.usage, p = s.posts, c = s.checks, n = i.next7days;
+  const i = s.ingest, u = s.usage, p = s.posts, c = s.checks, n = i.next7days, e = s.experiment;
   document.getElementById('gen').textContent = 'Generated ' + new Date(s.generated).toLocaleString() + (i.first ? ' · collecting since ' + new Date(i.first).toLocaleString() : '');
   const hours = Object.entries(i.coverageNearStudentCenter).sort((a, b) => a[0] - b[0]);
   const max = Math.max(1, ...hours.map(h => h[1].avg));
@@ -59,6 +59,20 @@ fetch('/api/stats').then(r => r.json()).then(s => {
   </table>
   <h2>Event views by category</h2><table>
   ${Object.entries(u.viewsByCategory).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v + ' (' + pct(v, u.views) + ')')).join('') || row('No views yet', '')}
+  </table>
+  <h2>Reminder experiment (Sprint 5)</h2>
+  <p class="muted">Group A gets no reminders. Group B gets one reminder at 12:00 PM each day, starting the day after it subscribes. Both groups install the app and turn on notifications at onboarding.</p>
+  <table><tr><th></th><th class="n">A (no reminder)</th><th class="n">B (reminder)</th></tr>
+  ${[['Participants', 'participants'], ['Push subscriptions', 'subscribed'], ['Came back on a later day', 'returnedLaterDay'], ['Average active days', 'avgActiveDays'],
+     ['Opens', 'opens'], ['Opens from the home screen', 'homeScreenOpens'], ['Reminders sent', 'remindersSent'], ['Reminder taps', 'reminderTaps'],
+     ['Participants who tapped a reminder', 'peopleWhoTapped'], ['Median minutes from reminder to tap', 'medianMinutesToTap'], ['Event views', 'views'],
+     ['Saved events list opens', 'savedViewOpens'], ['Views from the saved list', 'viewsFromSaved'], ['Saves', 'saves'], ['"Walk there" taps', 'directions']]
+    .map(([label, k]) => `<tr><td>${label}</td><td class="n">${e.groups.A[k] ?? 'n/a'}</td><td class="n">${e.groups.B[k] ?? 'n/a'}</td></tr>`).join('')}
+  </table>
+  <h2>What the first screen showed</h2><table>
+  ${row('First views logged (each open or resume)', e.firstViews.total)}
+  ${row('First views with nothing to show', e.firstViews.empty + ' (' + pct(e.firstViews.empty, e.firstViews.total) + ')')}
+  ${row('Empty with the default view (Now, 10 min walk)', e.firstViews.nowDefaultEmpty + ' of ' + e.firstViews.nowDefault)}
   </table>
   <h2>Informal posts and freshness checks</h2><table>
   ${row('Informal posts', p.total)}${row('Days with at least one post', p.days)}
