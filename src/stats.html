@@ -24,7 +24,7 @@ a{color:var(--brand)}
 <div id="out"></div>
 <h2>Raw data (CSV)</h2>
 <p><a href="/api/export/logs.csv">Activity log</a> · <a href="/api/export/checks.csv">Still there? checks</a> · <a href="/api/export/posts.csv">Informal posts</a> · <a href="/api/export/events.csv">Ingested Engage events</a> · <a href="/api/export/ingest_runs.csv">Ingest runs</a></p>
-<p class="muted">Devices that used tester code TEST (the team's own debugging) are left out of the usage numbers.</p>
+<p class="muted">Devices that ever used tester code TEST (the team's own debugging) are left out of the usage numbers, including their activity from before the code was entered.</p>
 </main>
 <script>
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : 'n/a';

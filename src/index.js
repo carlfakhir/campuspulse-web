@@ -179,9 +179,9 @@ async function check(env, b) {
 async function stats(env) {
   const now = Date.now();
   const q = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
-  const logs = await q(`SELECT ts,device,tester,session,type,event_id,meta FROM logs WHERE coalesce(tester,'')<>'TEST' ORDER BY ts`);
-  // the team's own debugging (tester code TEST, or cleanup calls from team-* devices) is left out
+  // Leave out the team's devices. That is any device that ever used TEST, even before the code was entered, and team-* devices.
   const TEAM = `(SELECT device FROM logs WHERE tester='TEST')`;
+  const logs = await q(`SELECT ts,device,tester,session,type,event_id,meta FROM logs WHERE device NOT IN ${TEAM} AND device NOT LIKE 'team-%' ORDER BY ts`);
   const posts = await q(`SELECT id,name,poster_role,confirms,gone,status,starts,ends,free_food,category FROM events WHERE source='post' AND poster_device NOT IN ${TEAM}`);
   const checks = await q(`SELECT c.answer,c.via,e.source FROM checks c LEFT JOIN events e ON e.id=c.event_id
     WHERE c.device NOT IN ${TEAM} AND c.device NOT LIKE 'team-%' AND coalesce(e.poster_device,'') NOT IN ${TEAM}`);
