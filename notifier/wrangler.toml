@@ -1,0 +1,20 @@
+name = "campuspulse-notifier"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = false
+
+[observability]
+enabled = true
+
+# Noon in Atlanta during standard time
+[triggers]
+crons = ["0 17 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "campuspulse-db"
+database_id = "ab2abfe9-2792-4539-b255-880f24c5ae63"
+
+[vars]
+VAPID_PUBLIC_KEY = "BAJJhhiPSeD_8ASmivMy24TlmRbdsz-YaSwoO6U-KP6BWLZvx13j72OcYAuqWdlV1xMkP2w6bZikTa_wI65sg90"
+VAPID_SUBJECT = "mailto:cfakhir3@gatech.edu"

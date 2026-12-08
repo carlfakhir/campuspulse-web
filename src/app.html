@@ -15,11 +15,16 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 #app{display:flex;flex-direction:column;height:100%}
 header{padding:10px 14px 6px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
-.top{display:flex;align-items:center;justify-content:space-between}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top-btns{display:flex;gap:6px;flex:none}
+.chip.icon{display:inline-flex;align-items:center;padding:5px 8px;color:var(--muted)}
+.chip.icon.on{color:#fff}
+.chip.icon.on .strike{display:none}
 h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-select:none;touch-action:manipulation;cursor:pointer}
 .sub{font-size:12px;color:var(--muted)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+button,#dayChip,#day{cursor:pointer}
 .chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;color:var(--ink)}
 .chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
 .chip input{border:0;font:inherit;background:transparent;color:inherit;width:118px}
@@ -35,6 +40,7 @@ h1{font-size:18px;margin:0;color:var(--brand);-webkit-user-select:none;user-sele
 .tag.food{background:#fff1e8;color:var(--food)}.tag.post{background:#f3edff;color:var(--post)}.tag.now{background:#e8f6ee;color:var(--ok)}
 .empty{padding:28px 18px;color:var(--muted);text-align:center}
 .fab{position:fixed;right:16px;bottom:max(18px,env(safe-area-inset-bottom));background:var(--post);color:#fff;border:0;border-radius:999px;padding:13px 18px;font-size:15px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:500}
+.fab.saved{right:auto;left:16px;background:#fff;color:var(--brand);border:1px solid var(--line)}
 .sheet-bg{position:fixed;inset:0;background:rgba(10,20,30,.35);z-index:900;display:none}
 .sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px;padding-bottom:max(18px,env(safe-area-inset-bottom));z-index:1000;max-height:86vh;overflow-y:auto;display:none}
 .sheet.open,.sheet-bg.open{display:block}
@@ -58,7 +64,7 @@ input[type=text],select{width:100%;border:1px solid var(--line);border-radius:8p
   <header>
     <div class="top">
       <div><h1>CampusPulse</h1><div class="sub" id="status">Loading events…</div></div>
-      <button class="chip" id="radiusBtn">10 min walk</button>
+      <div class="top-btns"><button class="chip icon" id="pushBtn" style="display:none" aria-label="Turn on reminders"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path class="strike" d="M3 3l18 18"/></svg></button><button class="chip" id="radiusBtn">10 min walk</button></div>
     </div>
     <div class="chips" id="when">
       <button class="chip on" data-w="now">Now</button>
@@ -80,6 +86,7 @@ input[type=text],select{width:100%;border:1px solid var(--line);border-radius:8p
   <div id="map"></div>
   <div id="list"></div>
 </div>
+<button class="fab saved" id="savedBtn">Saved</button>
 <button class="fab" id="postBtn">+ Post something</button>
 <div class="sheet-bg" id="bg"></div>
 <div class="sheet" id="sheet"></div>
@@ -207,9 +214,9 @@ function openSheet(h) { $('#sheet').innerHTML = h; $('#sheet').classList.add('op
 function closeSheet() { $('#sheet').classList.remove('open'); $('#bg').classList.remove('open'); }
 $('#bg').onclick = closeSheet;
 
-function openEvent(id) {
-  const e = state.events.find(x => x.id === id); if (!e) return;
-  track('view', e.id, { cat: e.free_food ? 'food' : e.category, src: e.source, walk: walkMin(e), when: state.when });
+function openEvent(id, known, from) {
+  const e = state.events.find(x => x.id === id) || known; if (!e) return;
+  track('view', e.id, { cat: e.free_food ? 'food' : e.category, src: e.source, walk: walkMin(e), when: state.when, ...(from ? { from } : {}) });
   map.panTo([e.lat, e.lng]);
   const now = Date.now(), live = e.starts <= now;
   const fresh = e.source === 'post'
@@ -242,6 +249,32 @@ function openEvent(id) {
     $('#no').onclick = () => sendCheck(e.id, 'gone', 'sheet');
   }
 }
+
+// ---- saved events ----
+async function openSaved() {
+  const ids = [...state.saved];
+  let events = [];
+  if (ids.length) {
+    try {
+      const r = await fetch('/api/events/saved?ids=' + encodeURIComponent(ids.join(',')));
+      events = (await r.json()).events || [];
+    } catch { toast('Could not load saved events'); return; }
+  }
+  const now = Date.now();
+  const upcoming = events.filter(e => e.ends > now && e.lat != null && state.saved.has(e.id));
+  track('saved_view', null, { count: upcoming.length });
+  const rows = upcoming.map(e => `<div class="row" data-id="${esc(e.id)}">
+      <div class="dot ${e.source === 'post' ? 'post' : e.free_food ? 'food' : ''}"></div>
+      <div><div class="name">${esc(e.name)}</div>
+      <div class="meta">${new Date(e.starts).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtTime(e.starts)} to ${fmtTime(e.ends)}</div>
+      <div class="meta">${esc(e.location || 'Pinned spot')} · ${walkMin(e)} min walk</div>
+      <div class="meta">${e.starts <= now ? '<span class="tag now">now</span>' : ''}${e.free_food ? '<span class="tag food">free food</span>' : ''}${e.status !== 'live' ? '<span class="tag">no longer listed</span>' : ''}</div></div></div>`).join('');
+  openSheet(`<h2>Saved events</h2>
+    <div class="meta">${upcoming.length ? upcoming.length + ' coming up, soonest first' : 'Nothing saved yet. Tap Save on any event to keep it here.'}</div>
+    <div style="margin:8px -16px 0">${rows}</div>`);
+  $('#sheet').querySelectorAll('.row').forEach(r => r.onclick = () => openEvent(r.dataset.id, upcoming.find(e => e.id === r.dataset.id), 'saved'));
+}
+$('#savedBtn').onclick = () => openSaved();
 
 async function sendCheck(id, answer, via) {
   track('check', id, { answer, via });
@@ -323,6 +356,60 @@ function openCode() {
   };
 }
 
+// ---- reminders (web push) ----
+const pushOk = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const b64u = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function currentSub() {
+  if (!pushOk) return null;
+  try { return await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { return null; }
+}
+async function saveSub(sub) {
+  const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ device, subscription: sub.toJSON() }) });
+  return r.ok;
+}
+let pushKey = null, pushOn = false;
+// Only shown in home-screen installs, since iOS only allows push there.
+async function showPushBtn() {
+  if (!pushOk || !standalone()) return;
+  pushOn = Notification.permission === 'granted' && !!(await currentSub());
+  const b = $('#pushBtn');
+  b.classList.toggle('on', pushOn);
+  b.setAttribute('aria-label', pushOn ? 'Turn off reminders' : 'Turn on reminders');
+  b.style.display = '';
+  if (!pushOn && !pushKey) fetch('/api/push/key').then(r => r.json()).then(d => { pushKey = d.key; }).catch(() => {});
+}
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) {
+    await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ device, endpoint: sub.endpoint }) }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  track('push', null, { action: 'off', subscribed: false });
+  toast('Reminders off');
+  showPushBtn();
+}
+async function enablePush() {
+  const permission = await Notification.requestPermission();
+  let subscribed = false;
+  if (permission === 'granted') {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const key = pushKey || (await (await fetch('/api/push/key')).json()).key;
+      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+      subscribed = await saveSub(sub);
+    } catch {}
+  }
+  track('push', null, { action: 'on', permission, subscribed });
+  toast(subscribed ? 'Reminders on' : permission === 'denied' ? 'Notifications are blocked in Settings' : 'Could not turn on reminders');
+  showPushBtn();
+}
+$('#pushBtn').onclick = () => (pushOn ? disablePush() : enablePush());
+// A tapped reminder opens /?n=<id> or messages the window that is already open.
+if (pushOk) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data?.type === 'tap') track('tap', null, { n: ev.data.n || null }); });
+
 // ---- controls ----
 const isDay = w => /^\d{4}-\d{2}-\d{2}$/.test(w);
 function setWhen(w) {
@@ -375,7 +462,9 @@ locate();
 const standalone = () => matchMedia('(display-mode: standalone)').matches;
 track('open', null, { standalone: standalone(), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other' });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { track('open', null, { resume: true, standalone: standalone() }); state.firstView = true; state.loaded = false; locate(); maybePrompt(); load(); } });
+if (params.get('n')) { track('tap', null, { n: params.get('n') }); history.replaceState(null, '', location.pathname); }
 load().then(maybePrompt);
+showPushBtn();
 setInterval(load, 120000);
 </script>
 </body>
