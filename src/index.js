@@ -179,11 +179,12 @@ async function check(env, b) {
 async function stats(env) {
   const now = Date.now();
   const q = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
-  // Leave out team testing. That is rows tagged TEST, untagged rows from phones whose only code is TEST, and team-* devices.
-  // Rows with a participant code always count, even on a phone that also used TEST.
-  const TEAM = `(SELECT device FROM logs WHERE tester IS NOT NULL GROUP BY device HAVING min(tester)='TEST' AND max(tester)='TEST')`;
+  // Leave out team testing. That is rows tagged with any code starting with TEST (TEST, TEST2),
+  // untagged rows from phones whose only codes start with TEST, and team-* devices.
+  // Rows with a participant code always count, even on a phone that also used a TEST code.
+  const TEAM = `(SELECT device FROM logs WHERE tester IS NOT NULL GROUP BY device HAVING sum(tester NOT LIKE 'TEST%') = 0)`;
   const logs = await q(`SELECT ts,device,tester,session,type,event_id,meta FROM logs
-    WHERE coalesce(tester,'')<>'TEST' AND device NOT LIKE 'team-%' AND (tester IS NOT NULL OR device NOT IN ${TEAM}) ORDER BY ts`);
+    WHERE coalesce(tester,'') NOT LIKE 'TEST%' AND device NOT LIKE 'team-%' AND (tester IS NOT NULL OR device NOT IN ${TEAM}) ORDER BY ts`);
   const posts = await q(`SELECT id,name,poster_role,confirms,gone,status,starts,ends,free_food,category FROM events WHERE source='post' AND poster_device NOT IN ${TEAM}`);
   const checks = await q(`SELECT c.answer,c.via,e.source FROM checks c LEFT JOIN events e ON e.id=c.event_id
     WHERE c.device NOT IN ${TEAM} AND c.device NOT LIKE 'team-%' AND coalesce(e.poster_device,'') NOT IN ${TEAM}`);

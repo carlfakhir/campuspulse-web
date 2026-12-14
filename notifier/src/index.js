@@ -1,7 +1,7 @@
 // Sends one noon reminder a day to each phone in the reminder group and logs each send.
 import { buildPushPayload } from '@block65/webcrypto-web-push';
 
-const ELIGIBLE = /^(B\d{2}|TEST)$/;   // reminder group, plus the team's test phone
+const ELIGIBLE = /^(B\d{2}|TEST[A-Z0-9]*)$/;   // reminder group, plus the team's test phones (any code starting with TEST)
 const MESSAGE = { title: 'CampusPulse', body: 'Free for a bit? See what is happening near you.' };
 
 // Midnight in Atlanta on the day that contains ms.

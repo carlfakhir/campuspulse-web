@@ -29,7 +29,7 @@ The questions from earlier sprints (is the map full during the day, do people ta
 ## Reminders (Sprint 5)
 
 - The app is installable from the home screen (`/manifest.json`, `/sw.js`). In the installed app a bell in the header turns reminders on (asks for notification permission and saves the push subscription in the `push_subscriptions` table, never exported) and off (removes it). A crossed-out bell means off.
-- A second Worker in `notifier/` runs at 12:00 PM Atlanta time every day. It sends one web push reminder to each subscribed phone whose participant code (taken from that phone's rows in the activity log) is in the reminder group (`B01` to `B04`, plus `TEST`), starting the day after it subscribed, and logs each accepted send as a `notify` row in the shared activity log. Tapping the reminder logs a `tap` row with the same id.
+- A second Worker in `notifier/` runs at 12:00 PM Atlanta time every day. It sends one web push reminder to each subscribed phone whose participant code (taken from that phone's rows in the activity log) is in the reminder group (`B01` to `B04`, plus any code starting with `TEST`), starting the day after it subscribed, and logs each accepted send as a `notify` row in the shared activity log. Tapping the reminder logs a `tap` row with the same id.
 - Study participants enter their code by tapping the CampusPulse title three times, because a home-screen install does not keep the code from the link. The taps do nothing once the phone has a code.
 
 ## Run it
